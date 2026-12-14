@@ -1,4 +1,4 @@
-"""All model calls go through complete(). Two backends, one interface (PROJECT_STANDARD rule 12).
+"""All model calls go through complete(). Two backends, one interface.
 
   api         anthropic SDK, key from ANTHROPIC_API_KEY (never printed or stored)
   claude-cli  the signed-in Claude Code command line tool, no key needed. Cost is the API-list-price
@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -23,6 +24,7 @@ CACHE_DIR = ROOT / "data" / "cache"
 LEDGER = ROOT / "results" / "ledger.jsonl"
 SPEND_CAP_USD = float(os.environ.get("DOCEXT_CAP_USD", "4.0"))
 
+_CAP_LOCK = threading.Lock()  # one paid call at a time, so two worker threads cannot overshoot the cap
 _BACKEND = os.environ.get("LLM_BACKEND", "api")
 # API model ids and list prices (USD per million tokens: input, output). Used by the `api` backend only.
 API_MODELS = {"sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
@@ -67,8 +69,10 @@ def _call_cli(system: str, prompt: str, model: str) -> dict:
                "--strict-mcp-config", "--no-session-persistence", "--system-prompt-file", sys_file]
         proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", cwd=tmp,
                               timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if proc.returncode != 0:
+        raise RuntimeError(f"claude cli exit {proc.returncode}: {(proc.stderr or proc.stdout)[:300]}")
     out = json.loads(proc.stdout)  # raises on garbage; caller retries once
-    if proc.returncode != 0 or out.get("is_error"):
+    if out.get("is_error"):
         raise RuntimeError(f"claude cli error: {str(out.get('result'))[:300]}")
     return {"text": str(out.get("result") or ""), "usage": out.get("usage", {}),
             "model": next(iter(out.get("modelUsage", {})), model), "cost_usd": float(out.get("total_cost_usd", 0.0))}
@@ -96,23 +100,27 @@ def complete(system: str, prompt: str, model: str) -> tuple[str, dict, float]:
     if path.exists():
         rec = json.loads(path.read_text(encoding="utf-8"))
         return rec["text"], rec["usage"], rec["cost_usd"]
-    if spent_usd() >= SPEND_CAP_USD:
-        raise RuntimeError(f"spend cap of ${SPEND_CAP_USD} reached")
-    call = _call_cli if _BACKEND == "claude-cli" else _call_api
-    last: Exception | None = None
-    for _ in range(2):  # retry once
-        try:
-            t0 = time.time()
-            rec = call(system, prompt, model)
-            rec["usage"] = {**rec["usage"], "latency_s": round(time.time() - t0, 2), "model_used": rec["model"]}
-            break
-        except Exception as e:  # noqa: BLE001
-            last = e
-    else:
-        raise RuntimeError(f"model call failed twice: {last}")
-    path.write_text(json.dumps(rec), encoding="utf-8")
-    LEDGER.parent.mkdir(exist_ok=True)
-    with open(LEDGER, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "backend": _BACKEND, "model": model,
-                            "cost_usd": rec["cost_usd"]}) + "\n")
+    with _CAP_LOCK:
+        if path.exists():  # another thread may have made the same call while we waited
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            return rec["text"], rec["usage"], rec["cost_usd"]
+        if spent_usd() >= SPEND_CAP_USD:
+            raise RuntimeError(f"spend cap of ${SPEND_CAP_USD} reached")
+        call = _call_cli if _BACKEND == "claude-cli" else _call_api
+        last: Exception | None = None
+        for _ in range(2):  # retry once
+            try:
+                t0 = time.time()
+                rec = call(system, prompt, model)
+                rec["usage"] = {**rec["usage"], "latency_s": round(time.time() - t0, 2), "model_used": rec["model"]}
+                break
+            except Exception as e:  # noqa: BLE001
+                last = e
+        else:
+            raise RuntimeError(f"model call failed twice: {last}")
+        path.write_text(json.dumps(rec), encoding="utf-8")
+        LEDGER.parent.mkdir(exist_ok=True)
+        with open(LEDGER, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "backend": _BACKEND, "model": model,
+                                "model_used": rec["model"], "cost_usd": rec["cost_usd"]}) + "\n")
     return rec["text"], rec["usage"], rec["cost_usd"]

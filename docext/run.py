@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def load(split: str) -> list[dict]:
-    return [json.loads(l) for l in open(ROOT / "eval" / f"{split}.jsonl", encoding="utf-8")]
+    with open(ROOT / "eval" / f"{split}.jsonl", encoding="utf-8") as f:
+        return [json.loads(line) for line in f]
 
 
 def run_system(system: str, docs: list[dict], workers: int = 2) -> list[dict]:
@@ -26,14 +27,17 @@ def run_system(system: str, docs: list[dict], workers: int = 2) -> list[dict]:
             t0 = time.time()
             rec, valid, cost, err, retried = baseline.extract(d["text"]), True, 0.0, None, False
             lat = time.time() - t0
+            raw, used = None, None
         else:
             r = extract.run_doc(d["text"], system)
             rec, valid, cost, lat, err, retried = r["record"], r["valid"], r["cost_usd"], r["latency_s"], r["error"], r["retried"]
+            raw, used = r["raw"], r["model_used"]
         auto, reason = review.route(rec, valid, strict=True)
         auto_lenient, _ = review.route(rec, valid, strict=False)
         return {"id": d["id"], "system": system, "valid": valid, "error": err, "retried": retried, "pred": rec, "gt": gt,
                 "correct": field_correct(rec, gt), "cost_usd": cost, "latency_s": lat, "auto": auto, "reason": reason,
-                "auto_lenient": auto_lenient, "confidence": (rec or {}).get("confidence")}
+                "auto_lenient": auto_lenient, "confidence": (rec or {}).get("confidence"),
+                "model_used": used, "raw": raw}
     if system == "baseline":
         return [one(d) for d in docs]
     with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -59,7 +63,8 @@ def main() -> None:
         with open(out_dir / f"{s}.jsonl", "w", encoding="utf-8") as f:
             for r in rows:
                 f.write(json.dumps(r) + "\n")
-        summary["systems"][s] = {**summarise(rows), "review_strict": straight_through(rows)}
+        summary["systems"][s] = {**summarise(rows), "review_strict": straight_through(rows),
+                                 "models_used": sorted({r["model_used"] for r in rows if r["model_used"]})}
         print(f"{s:9s} all_correct={summary['systems'][s]['all_correct']['rate']:.2f} "
               f"stp={summary['systems'][s]['review_strict']['stp']['rate']:.2f} "
               f"auto_acc={summary['systems'][s]['review_strict']['auto_accuracy']['rate']:.2f} "

@@ -117,7 +117,7 @@ def main() -> None:
         if s in data:
             rows = [{**r, "conf90": (r["confidence"] or 0) >= 90, "both90": r["auto"] and (r["confidence"] or 0) >= 90} for r in data[s]]
             for nm, key in (("strict", "auto"), ("lenient", "auto_lenient"), ("confidence >= 90", "conf90"), ("strict + confidence >= 90", "both90")):
-                if s == "baseline" and "conf" in key or key == "both90" and s == "baseline":
+                if s == "baseline" and ("conf" in key or key == "both90"):
                     continue
                 t = straight_through(rows, key)
                 L.append(f"| {LABEL[s]} | {nm} | {pc(t['stp'])} | {pc(t['auto_accuracy'])} | {t['errors_caught']} | {t['errors_missed']} |")

@@ -1,6 +1,6 @@
 """Scoring: per-field correctness, document-level metrics, Wilson intervals, straight-through tables.
 
-`wilson` is copied from ../llm-eval-kit/evalkit/stats.py (small function, copied on purpose; no package dependency).
+`wilson` is the standard Wilson score interval, written out here to avoid a dependency.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ FIELDS = AMOUNT_FIELDS + ["items"]
 
 
 def wilson(k: int, n: int, conf: float = 0.95) -> tuple[float, float]:
-    """Wilson score interval for a proportion (copied from llm-eval-kit evalkit/stats.py)."""
+    """Wilson score interval for a proportion ."""
     if n <= 0:
         return (0.0, 1.0)
     z = NormalDist().inv_cdf(1 - (1 - conf) / 2)

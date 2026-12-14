@@ -55,7 +55,7 @@ def to_record(obj: dict) -> dict:
     return rec
 
 
-def _attempt(prompt: str, model: str) -> tuple[dict | None, str | None, str, float, float]:
+def _attempt(prompt: str, model: str) -> tuple[dict | None, str | None, str, float, float, str | None]:
     raw, usage, cost = llm.complete(SYSTEM, prompt, model)
     obj = parse_reply(raw)
     err = None
@@ -66,17 +66,17 @@ def _attempt(prompt: str, model: str) -> tuple[dict | None, str | None, str, flo
             jsonschema.validate(obj, SCHEMA)
         except jsonschema.ValidationError as e:
             err = "schema: " + e.message[:120]
-    return obj, err, raw, cost, usage.get("latency_s", 0.0)
+    return obj, err, raw, cost, usage.get("latency_s", 0.0), usage.get("model_used")
 
 
 def run_doc(text: str, model: str) -> dict:
     """Extract one document, retrying once if the reply is not valid. Returns {valid, record, cost_usd, latency_s, error, retried}."""
     prompt = "Receipt text:\n" + text
-    obj, err, raw, cost, lat = _attempt(prompt, model)
+    obj, err, raw, cost, lat, used = _attempt(prompt, model)
     retried = False
     if err:
         retried = True
-        obj, err, raw, c2, l2 = _attempt(prompt + "\n\nYour previous reply was not valid. Reply with the one JSON object only.", model)
+        obj, err, raw, c2, l2, used = _attempt(prompt + "\n\nYour previous reply was not valid. Reply with the one JSON object only.", model)
         cost, lat = cost + c2, lat + l2
     return {"valid": err is None, "record": to_record(obj) if err is None else None, "cost_usd": cost,
-            "latency_s": lat, "error": err, "retried": retried, "raw": raw}
+            "latency_s": lat, "error": err, "retried": retried, "raw": raw, "model_used": used}

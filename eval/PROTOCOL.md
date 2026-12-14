@@ -41,3 +41,9 @@ Reported alongside as a trade-off curve: the rule above ("strict"), a lenient ve
 
 ## Runs
 Every run is written to `results/` with a timestamp and is never overwritten. Model responses are cached on disk.
+
+## Note added 2026-12-14 (after the runs; the text above is unchanged)
+- This file carries its own timestamp. The public git history starts at publication, so the run timestamps in `results/`, not commits, show that it came first.
+- In practice the baseline was edited twice against dev. For the LLM prompt only one dev run was valid (`dev_prompt_v3_sysfile`), and the test run followed about three minutes later.
+- No accuracy bar was set here. The README now states an assumed one and labels it as an assumption.
+- The model-confidence rows were listed above as a reported trade-off, but no threshold was fixed. The 90 cut-off was chosen after seeing test results.
