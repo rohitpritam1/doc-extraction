@@ -43,7 +43,7 @@ def curve_points(rows: list[dict]) -> dict:
 
 
 def main() -> None:
-    run = Path(sys.argv[1]) if len(sys.argv) > 1 else sorted((ROOT / "results").glob("*_test*"))[-1]
+    run = Path(sys.argv[1]) if len(sys.argv) > 1 else sorted(p for p in (ROOT / "results").glob("*_test*") if (p / "summary.json").exists())[-1]
     data = load(run)
     summ = json.loads((run / "summary.json").read_text())["systems"]
     (ROOT / "docs").mkdir(exist_ok=True)

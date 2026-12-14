@@ -11,8 +11,8 @@ An accounts team types totals, tax and line items from receipts and invoices int
 ## Recommendation
 
 - **Decision**: do not let this approve documents on its own yet. Pilot it with a person checking the doubtful ones: Sonnet, routed on its own confidence (score 90 or above skips review). On the 100 test receipts that skips review for 79% of documents at 94% fully right.
-- **Accuracy bar (an assumption, not a result)**: straight-through processing needs at least 98% of approved documents fully right. No rule tested reaches it. The nearest is confidence 95 or above: 58 receipts approved, 97% fully right (`results/20261214-044422_rescore_test_final/analysis.md`).
-- **Cost (assumptions: 1 minute to review a flagged document, 2 minutes to type one by hand, $20 an hour)**: per 1,000 documents, Sonnet at confidence 90 costs $4.80 for the model plus 210 review minutes ($70.00), $74.80 in all. Typing all 1,000 by hand is 2,000 minutes ($666.67). Haiku costs $0.38 but only 47% clear confidence 90 (89% right), so its review queue is 530 minutes ($176.67), $177.04 in all. The cheap model is the dearer choice once review is priced. 50 wrong documents per 1,000 still reach the books at confidence 90.
+- **Accuracy bar (an assumption, not a result)**: straight-through processing needs at least 98% of approved documents fully right. No rule tested reaches it. The nearest is confidence 95 or above: 58 receipts approved, 97% fully right (`results/20261214-062845_rescore_test_final/analysis.md`).
+- **Cost (assumptions: 1 minute to review a flagged document, 2 minutes to type one by hand, $20 an hour)**: per 1,000 documents, Sonnet at confidence 90 costs $4.80 for the model plus 210 review minutes ($70.00), $74.80 in all. Typing all 1,000 by hand is 2,000 minutes ($666.67). Haiku costs $0.38. The two models report confidence on different scales (Sonnet clusters at 97, Haiku at 85 and 92), so the same cut of 90 clears only 47% of Haiku ($177.04 in all) and is not a fair comparison. At a similar approval rate (Haiku at 85 or above: 76% approved, 89% right, 8 wrong per 100) Haiku is $80.38 against $74.80 for Sonnet, a gap of about $6. At 80 or above Haiku is $50.38 with 9 wrong per 100. The cost table prices review minutes but not wrong documents that reach the books, so it cannot settle the model choice alone. 50 wrong documents per 1,000 still reach the books at Sonnet confidence 90 (the confidence 90 cut was chosen after seeing test results).
 - **Revisit if**: finance sets a different accuracy bar or review time, the documents are scanned images (re-run with OCR text), or a few hundred labelled documents of your own give a different confidence curve.
 
 ## Data
@@ -58,7 +58,7 @@ The "lenient" variant in the protocol (approve even when nothing can be cross-ch
 **What this says.**
 - The arithmetic rule I fixed in advance is weak. It held back only 2 of Sonnet's 14 wrong documents and moved accuracy among the approved from 86% (no review) to 85%. It is useful on the rules baseline, where the arithmetic often exposes the mistake.
 - Confidence behaves very differently for the two models. Approving Sonnet at confidence 90 or above gives 79% straight-through at 94% accuracy. The same cut on Haiku gives 47% straight-through at 89%. Haiku is less often sure, and its sure answers are only slightly more accurate than all its answers (89% against 84%).
-- The protocol did say the model's confidence would be reported at several thresholds. It did not fix a threshold. The 90 cut-off and the combined "strict and confidence" rows were chosen after seeing test results. They illustrate the idea and must be checked on fresh data before anyone relies on them. Every threshold from 70 to 95, for both models, is in `results/20261214-044422_rescore_test_final/analysis.md`.
+- The protocol did say the model's confidence would be reported at several thresholds. It did not fix a threshold. The 90 cut-off and the combined "strict and confidence" rows were chosen after seeing test results. They illustrate the idea and must be checked on fresh data before anyone relies on them. Every threshold from 70 to 95, for both models, is in `results/20261214-062845_rescore_test_final/analysis.md`.
 
 ### The confidence threshold moved from 80 to 90
 
@@ -77,13 +77,13 @@ So the "perfect on dev" result did not hold on test at either threshold.
 
 ## Where the remaining "errors" come from
 
-I read the 12 Sonnet documents that were wrong and still auto-approved. None is clearly a reading mistake. In 11 the labels omit something that is printed (a total, a subtotal, a cash line) or include a zero-price line the model skipped. The twelfth is a line where the model multiplied 2 x 4.000 and the labels did not. So 86% understates the model, and arithmetic checks cannot see label conventions. This was my own reading, not a computed result.
+I read the 12 Sonnet documents that were wrong and still auto-approved. Most are label conventions: the labels omit something that is printed (a total, a subtotal, a cash line) or include a zero-price line the model skipped. In a few the labels hold a defensible value that the model left empty, and in one the model multiplied 2 x 4.000 although the prompt says never to compute an amount. So 86% probably understates the model somewhat, and arithmetic checks cannot see label conventions. This was my own reading, not a computed result.
 
 ## What I would do in production
 
 - **Routing**: auto-approve on confidence (and cross-checks as a second opinion), route the rest to a review screen that shows the extracted fields beside the document. Measure the real threshold on a few hundred of the company's own documents first.
 - **Monitoring**: sample 2-5% of auto-approved documents each week for a person to check. Track straight-through rate, sampled accuracy, invalid JSON rate and cost per document. Alert when the sampled accuracy drops.
-- **Cost**: at the model prices here, 100,000 receipts cost about 38 dollars with Haiku and about 480 with Sonnet. The review queue costs more than the model (see the Recommendation). A cascade (Haiku first, Sonnet for the rest) was not tested. On these numbers Haiku's own confidence is a poor filter, so test it before assuming it saves money.
+- **Cost**: at the model prices here, 100,000 receipts cost about 38 dollars with Haiku and about 480 with Sonnet. The review queue costs more than the model (see the Recommendation). A cascade (Haiku first, Sonnet for the rest) was not tested, and Haiku's confidence needs its own cut-off, not Sonnet's, before it is tried.
 - **Failure modes**: new layouts, other currencies and number formats, scanned images where OCR is the weak point, and fields the labels never covered.
 - **Owners**: finance owns the review queue and the accuracy bar, data science owns prompts and the weekly sample, engineering owns the integration.
 

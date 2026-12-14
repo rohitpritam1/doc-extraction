@@ -7,6 +7,7 @@ comparison of Sonnet and Haiku, and a labelled cost-benefit sketch for the revie
 from __future__ import annotations
 
 import json
+import sys
 import time
 from collections import Counter
 from math import comb
@@ -15,8 +16,15 @@ from pathlib import Path
 from .score import rate
 
 ROOT = Path(__file__).resolve().parent.parent
-TEST = ROOT / "results" / "20261213-055729_test_final"
-DEV = ROOT / "results" / "20261213-055433_dev_prompt_v3_sysfile"
+def _latest_test() -> Path:
+    """Newest test run folder that holds model outputs (skips re-score folders, which have none)."""
+    runs = sorted(p for p in (ROOT / "results").glob("*_test*") if (p / "sonnet.jsonl").exists() and (p / "summary.json").exists())
+    return runs[-1]
+
+
+# Usage: python -m docext.analysis [test_run_dir] [dev_run_dir]. The dev default is the only valid LLM dev run.
+TEST = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else _latest_test()
+DEV = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else ROOT / "results" / "20261213-055433_dev_prompt_v3_sysfile"
 THRESHOLDS = (70, 80, 85, 90, 95)
 
 # ASSUMPTIONS, not measurements. Change them to your own figures.
@@ -98,7 +106,9 @@ def main() -> None:
     per1000 = {k: v["cost_per_1000_usd"] for k, v in json.loads((TEST / "summary.json").read_text(encoding="utf-8"))["systems"].items()}
     for label, s, t, strict in (("Sonnet, arithmetic rule", "sonnet", 0, True), ("Sonnet, confidence >= 90", "sonnet", 90, False),
                                 ("Sonnet, confidence >= 95", "sonnet", 95, False), ("Haiku, arithmetic rule", "haiku", 0, True),
-                                ("Haiku, confidence >= 90", "haiku", 90, False)):
+                                ("Haiku, confidence >= 90", "haiku", 90, False),
+                                ("Haiku, confidence >= 85 (similar approval rate to Sonnet at 90)", "haiku", 85, False),
+                                ("Haiku, confidence >= 80", "haiku", 80, False)):
         r = rule_rows(test[s], t, strict)
         q = queue_cost(r["stp"]["rate"])
         cost.append({"rule": label, "model_usd_per_1000": per1000[s], "total_usd_per_1000": per1000[s] + q["usd"], "stp": r["stp"]["rate"], "accuracy": r["accuracy"]["rate"],
@@ -130,6 +140,8 @@ def main() -> None:
         q = c["review_queue_per_1000"]
         L.append(f"| {c['rule']} | {c['stp']:.0%} | {c['accuracy']:.0%} | {c['wrong_let_through_per_1000']} | {q['docs_to_review']} | {q['minutes']:.0f} | {q['usd']:.2f} | {c['model_usd_per_1000']:.2f} | {c['total_usd_per_1000']:.2f} |")
     m = out["manual_entry_of_all_1000"]
+    L.append("\nThe two models report confidence on different scales (Sonnet clusters at 97, Haiku at 85 and 92), so one raw cut-off is not a like-for-like comparison. "
+             "The Haiku rows at 85 and 80 give a comparison at a similar approval rate. Review minutes are priced, but errors that reach the books are not, so this table cannot settle the model choice alone.")
     L.append(f"\nTyping all 1,000 by hand: {m['minutes']:.0f} minutes, {m['usd']:.2f} USD.")
     (d / "analysis.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))
